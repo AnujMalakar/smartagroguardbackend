@@ -1,0 +1,2 @@
+client_id = sh-f4accadf-22ee-4960-b41f-2b8a4116d686
+client_scret -eHIxt5UeLppUNNDjlKFbWhVcFaryJpjD

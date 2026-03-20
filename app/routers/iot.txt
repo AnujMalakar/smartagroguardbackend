@@ -1,0 +1,65 @@
+# app/routers/iot.py
+from fastapi import APIRouter, HTTPException
+from typing import List, Dict
+from app.database import get_database
+from datetime import datetime, timedelta
+from bson import ObjectId
+
+router = APIRouter(prefix="/iot", tags=["IoT Sensors"])
+
+@router.get("/fields/{field_id}/recent")
+async def get_recent_sensor_readings(
+    field_id: str,
+    limit: int = 20,
+    hours: int = 24
+):
+    db = get_database()
+    collection = db["sensor_readings"]
+
+    since = datetime.utcnow() - timedelta(hours=hours)
+
+    cursor = collection.find({
+        "field_id": field_id,
+        "timestamp": {"$gte": since}
+    }).sort("timestamp", -1).limit(limit)
+
+    readings = await cursor.to_list(length=limit)
+
+    # Convert ObjectId to str if needed (for JSON)
+    for r in readings:
+        if "_id" in r:
+            r["_id"] = str(r["_id"])
+
+    return {
+        "field_id": field_id,
+        "readings": readings,
+        "count": len(readings)
+    }
+
+@router.get("/fields/{field_id}/summary")
+async def get_sensor_summary(field_id: str, hours: int = 24):
+    db = get_database()
+    collection = db["sensor_readings"]
+
+    since = datetime.utcnow() - timedelta(hours=hours)
+
+    pipeline = [
+        {"$match": {"field_id": field_id, "timestamp": {"$gte": since}}},
+        {"$group": {
+            "_id": None,
+            "avg_moisture": {"$avg": "$moisture_percent"},
+            "avg_temperature": {"$avg": "$temperature_c"},
+            "min_moisture": {"$min": "$moisture_percent"},
+            "max_moisture": {"$max": "$moisture_percent"},
+            "readings_count": {"$sum": 1}
+        }}
+    ]
+
+    result = await collection.aggregate(pipeline).to_list(1)
+
+    if not result:
+        return {"message": "No data in last period"}
+
+    summary = result[0]
+    summary.pop("_id", None)
+    return summary
